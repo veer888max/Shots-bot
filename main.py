@@ -417,6 +417,31 @@ def pexels_search(query: str) -> list[dict]:
     return [v for v in r.json().get("videos", []) if v.get("duration", 0) >= 5]
 
 
+def search_clips(query: str) -> list[dict]:
+    """Return [{'id','duration','link'}]. Uses Pixabay if PIXABAY_API_KEY is set, else Pexels."""
+    pix = os.getenv("PIXABAY_API_KEY", "").strip()
+    out: list[dict] = []
+    if pix:
+        r = requests.get("https://pixabay.com/api/videos/",
+                         params={"key": pix, "q": query, "per_page": 20, "safesearch": "true"},
+                         timeout=20)
+        r.raise_for_status()
+        for h in r.json().get("hits", []):
+            if h.get("duration", 0) < 5:
+                continue
+            for size in ("large", "medium", "small"):
+                url = (h.get("videos", {}).get(size) or {}).get("url")
+                if url:
+                    out.append({"id": h["id"], "duration": h["duration"], "link": url})
+                    break
+        return out
+    for v in pexels_search(query):
+        f = pick_file(v)
+        if f:
+            out.append({"id": v["id"], "duration": v["duration"], "link": f["link"]})
+    return out
+
+
 def pick_file(video: dict) -> dict | None:
     files = [f for f in video.get("video_files", [])
              if f.get("file_type") == "video/mp4" and f.get("width") and f.get("height")
@@ -444,21 +469,18 @@ def fetch_background(keyword: str, need_seconds: float) -> Path:
 
     for q in queries:
         try:
-            vids = pexels_search(q)
+            vids = search_clips(q)
         except Exception as e:
-            log.warning("Pexels search '%s' failed: %s", q, e)
+            log.warning("Stock footage search '%s' failed: %s", q, e)
             continue
         random.shuffle(vids)
         for v in vids:
             if v["id"] in seen or len(segments) >= 4 or got >= need_seconds:
                 continue
-            f = pick_file(v)
-            if not f:
-                continue
             seen.add(v["id"])
             raw, seg = WORK / f"raw_{len(segments)}.mp4", WORK / f"seg_{len(segments)}.mp4"
             try:
-                download(f["link"], raw)
+                download(v["link"], raw)
                 run(["ffmpeg", "-y", "-i", raw, "-an", "-t", "10",
                      "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,"
                             f"crop={W}:{H},fps={FPS},setsar=1",
@@ -467,140 +489,4 @@ def fetch_background(keyword: str, need_seconds: float) -> Path:
                 segments.append(seg)
                 got += min(10.0, float(v["duration"]))
             except Exception as e:
-                log.warning("Clip %s skipped: %s", v["id"], e)
-        if segments and got >= need_seconds:
-            break
-        if segments:  # have something; stop searching, FFmpeg will loop it
-            break
-
-    if not segments:
-        raise RuntimeError("Could not obtain any usable Pexels footage")
-
-    listing = WORK / "concat.txt"
-    listing.write_text("".join(f"file '{s.name}'\n" for s in segments))
-    bg = WORK / "bg.mp4"
-    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt", "-c", "copy", "bg.mp4"], cwd=WORK)
-    return bg
-
-
-def render(bg: Path, mp3: Path, ass: Path, duration: float) -> None:
-    run(["ffmpeg", "-y",
-         "-stream_loop", "-1", "-i", "bg.mp4",
-         "-i", "voice.mp3",
-         "-vf", "ass=subs.ass",
-         "-map", "0:v:0", "-map", "1:a:0",
-         "-t", f"{duration + 0.3:.2f}",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-         "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
-         "-movflags", "+faststart", str(FINAL)], cwd=WORK)
-
-
-# --------------------------------------------------------------------------- #
-# 6. YouTube upload
-# --------------------------------------------------------------------------- #
-def upload(video: Path, title: str, description: str, tags: list[str]) -> str:
-    from google.auth.exceptions import RefreshError
-    from google.auth.transport.requests import Request
-    from google.oauth2.credentials import Credentials
-    from googleapiclient.discovery import build
-    from googleapiclient.errors import HttpError
-    from googleapiclient.http import MediaFileUpload
-
-    info = json.loads(need_env("YOUTUBE_TOKEN_JSON"))
-    creds = Credentials.from_authorized_user_info(info, info.get("scopes") or SCOPES)
-    try:
-        creds.refresh(Request())
-    except RefreshError as e:
-        raise RuntimeError(
-            "YouTube refresh token rejected (invalid_grant). Most common cause: the OAuth consent "
-            "screen is still in 'Testing' mode, where refresh tokens expire after 7 days. Publish the "
-            "app ('In production') and regenerate the token. Details: " + str(e)
-        )
-
-    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
-    privacy = PRIVACY if PRIVACY in {"private", "unlisted", "public"} else "private"
-    body = {
-        "snippet": {
-            "title": title,
-            "description": description,
-            "tags": tags,
-            "categoryId": "27",  # Education
-            "defaultLanguage": "en",
-            "defaultAudioLanguage": "en",
-        },
-        "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False},
-    }
-    media = MediaFileUpload(str(video), mimetype="video/mp4", chunksize=4 * 1024 * 1024, resumable=True)
-    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
-
-    response, retries = None, 0
-    while response is None:
-        try:
-            status, response = request.next_chunk()
-            if status:
-                log.info("Upload %d%%", int(status.progress() * 100))
-        except HttpError as e:
-            if e.resp.status in (500, 502, 503, 504) and retries < 6:
-                retries += 1
-                time.sleep(2 ** retries)
-                continue
-            raise
-    vid = response["id"]
-    log.info("Uploaded (%s): https://youtube.com/shorts/%s", privacy, vid)
-    return vid
-
-
-# --------------------------------------------------------------------------- #
-# Orchestration
-# --------------------------------------------------------------------------- #
-def write_summary(lines: list[str]) -> None:
-    path = os.getenv("GITHUB_STEP_SUMMARY")
-    if path:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-
-
-def main() -> int:
-    need_env("GEMINI_API_KEY")
-    need_env("PEXELS_API_KEY")
-    if not DRY_RUN:
-        need_env("YOUTUBE_TOKEN_JSON")
-
-    WORK.mkdir(parents=True, exist_ok=True)
-
-    topic = pick_topic()
-    plan = generate_plan(topic)
-
-    mp3 = WORK / "voice.mp3"
-    words = synthesize(plan["script"], mp3)
-    duration = probe_duration(mp3)
-    log.info("Voiceover: %.1fs", duration)
-    if duration > 58:
-        log.warning("Voiceover is %.1fs; Short will be long. Consider a faster TTS_RATE.", duration)
-    if not words:
-        words = even_timings(plan["script"], duration)
-
-    (WORK / "subs.ass").write_text(build_ass(words, duration), encoding="utf-8")
-    bg = fetch_background(plan["search_keyword"], duration + 1)
-    render(bg, mp3, WORK / "subs.ass", duration)
-    log.info("Rendered %s (%.1f MB)", FINAL, FINAL.stat().st_size / 1e6)
-
-    summary = [f"### {plan['title']}", f"Topic: {topic}", f"Keyword: `{plan['search_keyword']}`"]
-    if DRY_RUN:
-        log.info("DRY_RUN set - skipping upload")
-        write_summary(summary + ["_Dry run: not uploaded._"])
-        return 0
-
-    vid = upload(FINAL, plan["title"], plan["description"], plan["tags"])
-    write_summary(summary + [f"Uploaded: https://youtube.com/shorts/{vid} ({PRIVACY})"])
-    return 0
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except SystemExit:
-        raise
-    except Exception as exc:
-        log.exception("Pipeline failed: %s", exc)
-        sys.exit(1)
+ 
