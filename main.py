@@ -39,7 +39,7 @@ log = logging.getLogger("shorts")
 # --------------------------------------------------------------------------- #
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
-TTS_VOICE = os.getenv("TTS_VOICE", "en-US-ChristopherNeural")  # or en-IN-PrabhatNeural
+TTS_VOICE = os.getenv("TTS_VOICE", "en-US-GuyNeural")  # or en-IN-PrabhatNeural
 TTS_RATE = os.getenv("TTS_RATE", "+5%")
 PRIVACY = os.getenv("PRIVACY_STATUS", "private").strip().lower()
 DRY_RUN = os.getenv("DRY_RUN", "").strip().lower() in {"1", "true", "yes"}
