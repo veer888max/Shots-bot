@@ -11,6 +11,16 @@ on:
         type: choice
         default: public
         options: [private, unlisted, public]
+        tts_voice:
+        description: "Select AI voice"
+        type: choice
+        default: en-US-ChristopherNeural
+        options:
+          - en-US-ChristopherNeural
+          - en-US-AriaNeural
+          - en-IN-PrabhatNeural
+          - hi-IN-MadhurNeural
+          - hi-IN-SwaraNeural
       dry_run:
         description: "Build the video but do NOT upload"
         type: boolean
