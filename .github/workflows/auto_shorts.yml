@@ -9,7 +9,7 @@ on:
       privacy:
         description: "YouTube privacy status"
         type: choice
-        default: private
+        default: public
         options: [private, unlisted, public]
       dry_run:
         description: "Build the video but do NOT upload"
