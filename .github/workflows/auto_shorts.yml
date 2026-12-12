@@ -3,7 +3,7 @@ name: Auto YouTube Shorts
 on:
   schedule:
     # Twice daily (UTC). 02:30 UTC = 08:00 IST, 13:30 UTC = 19:00 IST
-    - cron: "30 2,13 * * *"
+    - cron: "30 2,13,6 * * *"
   workflow_dispatch:
     inputs:
       privacy:
