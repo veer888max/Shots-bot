@@ -1,0 +1,82 @@
+name: Auto YouTube Shorts
+
+on:
+  schedule:
+    # Twice daily (UTC). 02:30 UTC = 08:00 IST, 13:30 UTC = 19:00 IST
+    - cron: "30 2,13 * * *"
+  workflow_dispatch:
+    inputs:
+      privacy:
+        description: "YouTube privacy status"
+        type: choice
+        default: public
+        options: [public, unlisted, private]
+      voice:
+        description: "Voice for the voiceover"
+        type: choice
+        default: en-US-ChristopherNeural
+        options:
+          - en-US-ChristopherNeural
+          - en-US-GuyNeural
+          - en-US-AriaNeural
+          - en-US-JennyNeural
+          - en-IN-PrabhatNeural
+          - en-IN-NeerjaNeural
+          - en-GB-RyanNeural
+          - random
+      dry_run:
+        description: "Build the video but do NOT upload"
+        type: boolean
+        default: false
+
+concurrency:
+  group: auto-shorts
+  cancel-in-progress: false
+
+jobs:
+  make-short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fontconfig
+          fc-cache -f
+          ffmpeg -hide_banner -filters | grep -E " ass " || (echo "FFmpeg lacks libass" && exit 1)
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate and upload Short
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # Always public by default. Override with repo variable PRIVACY_STATUS or the dropdown.
+          PRIVACY_STATUS: ${{ github.event.inputs.privacy || vars.PRIVACY_STATUS || 'public' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
+          # Manual run: dropdown choice. Scheduled run: repo variable TTS_VOICE (or "random"), else default.
+          TTS_VOICE: ${{ github.event.inputs.voice || vars.TTS_VOICE || 'en-US-ChristopherNeural' }}
+        run: python main.py
+
+      - name: Keep video for debugging (3 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: final_short
+          path: final_short.mp4
+          retention-days: 3
+          if-no-files-found: ignore
+          
