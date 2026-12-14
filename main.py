@@ -11,6 +11,8 @@ Env vars
              TTS_VOICE      (default en-US-ChristopherNeural)
              TTS_RATE       (default +5%)
              GEMINI_MODEL   (default gemini-3.5-flash-lite)
+             CUSTOM_SCRIPT  (your own narration; skips AI scriptwriting)
+             CUSTOM_TITLE   (optional title for your script)
              DRY_RUN        (1 = build the video but skip the upload)
 """
 from __future__ import annotations
@@ -751,8 +753,18 @@ def main() -> int:
 
     WORK.mkdir(parents=True, exist_ok=True)
 
-    topic = pick_topic()
-    plan = generate_plan(topic)
+    custom = clean_script(os.getenv("CUSTOM_SCRIPT", ""))
+    if custom:
+        log.info("Using YOUR script (%d words)", len(custom.split()))
+        # Gemini only writes the title/description/tags/image ideas for your script.
+        plan = generate_plan("Write the title, description, tags and visuals for a Short with exactly this narration: " + custom)
+        plan["script"] = custom
+        topic = "custom script"
+        if os.getenv("CUSTOM_TITLE", "").strip():
+            plan["title"] = build_title(os.getenv("CUSTOM_TITLE", ""))
+    else:
+        topic = pick_topic()
+        plan = generate_plan(topic)
 
     mp3 = WORK / "voice.mp3"
     words = synthesize(plan["script"], mp3)
