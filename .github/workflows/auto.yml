@@ -16,14 +16,34 @@ on:
         type: choice
         default: en-US-JennyNeural
         options:
+          - en-US-JennyNeural
           - en-US-ChristopherNeural
           - en-US-GuyNeural
           - en-US-AriaNeural
-          - en-US-JennyNeural
           - en-IN-PrabhatNeural
           - en-IN-NeerjaNeural
           - en-GB-RyanNeural
           - random
+      script_mode:
+        description: "Script: AI writes it, or you write it (manual)"
+        type: choice
+        default: ai
+        options: [ai, manual]
+      rate:
+        description: "Speech speed (higher = faster)"
+        type: choice
+        default: "+10%"
+        options: ["-10%", "+0%", "+5%", "+10%", "+15%", "+20%", "+25%", "+30%"]
+      custom_script:
+        description: "Only for manual mode: paste YOUR OWN narration"
+        type: string
+        required: false
+        default: ""
+      custom_title:
+        description: "Optional: your own title (used with your script)"
+        type: string
+        required: false
+        default: ""
       dry_run:
         description: "Build the video but do NOT upload"
         type: boolean
@@ -66,9 +86,12 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # Always public by default. Override with repo variable PRIVACY_STATUS or the dropdown.
           PRIVACY_STATUS: ${{ github.event.inputs.privacy || vars.PRIVACY_STATUS || 'public' }}
+          CUSTOM_SCRIPT: ${{ github.event.inputs.script_mode == 'manual' && github.event.inputs.custom_script || '' }}
+          CUSTOM_TITLE: ${{ github.event.inputs.custom_title }}
           DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
           # Manual run: dropdown choice. Scheduled run: repo variable TTS_VOICE (or "random"), else default.
           TTS_VOICE: ${{ github.event.inputs.voice || vars.TTS_VOICE || 'en-US-JennyNeural' }}
+          TTS_RATE: ${{ github.event.inputs.rate || vars.TTS_RATE || '+10%' }}
         run: python main.py
 
       - name: Keep video for debugging (3 days)
@@ -79,4 +102,3 @@ jobs:
           path: final_short.mp4
           retention-days: 3
           if-no-files-found: ignore
-          
