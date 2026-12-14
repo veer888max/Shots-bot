@@ -14,7 +14,7 @@ on:
       voice:
         description: "Voice for the voiceover"
         type: choice
-        default: en-US-ChristopherNeural
+        default: en-US-JennyNeural
         options:
           - en-US-ChristopherNeural
           - en-US-GuyNeural
@@ -68,7 +68,7 @@ jobs:
           PRIVACY_STATUS: ${{ github.event.inputs.privacy || vars.PRIVACY_STATUS || 'public' }}
           DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '' }}
           # Manual run: dropdown choice. Scheduled run: repo variable TTS_VOICE (or "random"), else default.
-          TTS_VOICE: ${{ github.event.inputs.voice || vars.TTS_VOICE || 'en-US-ChristopherNeural' }}
+          TTS_VOICE: ${{ github.event.inputs.voice || vars.TTS_VOICE || 'en-US-JennyNeural' }}
         run: python main.py
 
       - name: Keep video for debugging (3 days)
